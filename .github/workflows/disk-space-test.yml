@@ -70,7 +70,7 @@ jobs:
       - name: Disk usage after compact
         run: |
           df -h /
-          ls -la out/ assets/
+          ls -la assets/
 
       - name: Compress assets
         run: make db-compress
