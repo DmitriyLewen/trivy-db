@@ -1,0 +1,83 @@
+name: Disk space test
+on:
+  workflow_dispatch:
+env:
+  # Always fetch the upstream vuln-list repositories, even when running in a fork.
+  REPO_OWNER: aquasecurity
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build DB (disk usage report)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free space before cleanup
+        run: df -h /
+
+      # vuln-list dirs + language repositories use more than 31GB of storage
+      - name: Maximize build space
+        uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793
+        with:
+          remove-android: 'true'
+          remove-dotnet: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+          remove-large-packages: 'true'
+          remove-cached-tools: 'true'
+          remove-swapfile: 'true'
+
+      - name: Free space after cleanup
+        run: df -h /
+
+      - name: Check out code into the Go module directory
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install bbolt
+        run: go install go.etcd.io/bbolt/cmd/bbolt@v1.3.5
+
+      - name: Download vuln-list and advisories
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: make db-fetch-langs db-fetch-vuln-list
+
+      - name: Disk usage after download
+        run: |
+          df -h /
+          du -sh cache/* | sort -h
+          du -sh cache
+
+      - name: Build the binary
+        run: make build
+
+      - name: Build database
+        run: make db-build
+
+      - name: Disk usage after DB build
+        run: |
+          df -h /
+          ls -la out/
+
+      - name: Compact DB
+        run: make db-compact
+
+      - name: Disk usage after compact
+        run: |
+          df -h /
+          ls -la out/ assets/
+
+      - name: Compress assets
+        run: make db-compress
+
+      - name: Disk usage after compress
+        if: always()
+        run: |
+          df -h /
+          ls -la assets/ || true
+          du -sh ~/go ~/.cache/go-build 2>/dev/null || true
